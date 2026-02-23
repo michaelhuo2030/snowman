@@ -1,0 +1,1636 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Face-Controlled Snowmen</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #1a1a2e; overflow: hidden; font-family: sans-serif; }
+  #canvas3d { width: 100vw; height: 100vh; display: block; }
+  #webcam { position: fixed; bottom: 16px; right: 16px; width: 200px; border-radius: 12px; border: 2px solid rgba(255,255,255,0.3); z-index: 10; transform: scaleX(-1); }
+  #status { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); color: #fff; background: rgba(0,0,0,0.5); padding: 8px 20px; border-radius: 20px; font-size: 14px; z-index: 10; transition: opacity 0.5s; }
+  #startBtn { position: fixed; top: 50%; left: 50%; transform: translate(-50%,-50%); padding: 16px 32px; font-size: 20px; background: #4fc3f7; color: #fff; border: none; border-radius: 12px; cursor: pointer; z-index: 20; }
+  #startBtn:hover { background: #29b6f6; }
+
+  /* Chat panel */
+  #chatPanel { position: fixed; bottom: 16px; left: 16px; width: 380px; z-index: 15; display: flex; flex-direction: column; }
+  #chatMessages { max-height: 320px; overflow-y: auto; padding: 12px; background: rgba(0,0,0,0.45); border-radius: 12px 12px 0 0; backdrop-filter: blur(8px); }
+  #chatMessages:empty { display: none; }
+  .chat-msg { margin: 4px 0; padding: 8px 12px; border-radius: 8px; font-size: 13px; color: #fff; max-width: 88%; word-wrap: break-word; display: flex; align-items: center; gap: 8px; }
+  .chat-msg.user { background: rgba(79,195,247,0.25); margin-left: auto; }
+  .chat-msg.snowman { background: rgba(255,255,255,0.12); }
+  .replay-btn { background: none; border: 1px solid rgba(255,255,255,0.3); color: #fff; border-radius: 50%; width: 24px; height: 24px; cursor: pointer; font-size: 10px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
+  .replay-btn:hover { background: rgba(255,255,255,0.15); }
+  #chatInput { display: flex; }
+  #chatInput input { flex: 1; padding: 11px 14px; border: none; border-radius: 0 0 0 12px; background: rgba(255,255,255,0.1); color: #fff; font-size: 14px; outline: none; backdrop-filter: blur(8px); }
+  #chatInput input::placeholder { color: rgba(255,255,255,0.35); }
+  #chatInput button { padding: 11px 20px; border: none; border-radius: 0 0 12px 0; background: #4fc3f7; color: #fff; font-size: 14px; cursor: pointer; }
+  #chatInput button:hover { background: #29b6f6; }
+  #chatInput button:disabled { background: #555; cursor: not-allowed; }
+  .speaking-indicator { display: inline-block; width: 6px; height: 6px; background: #4fc3f7; border-radius: 50%; animation: pulse 0.6s infinite alternate; margin-left: 4px; }
+  @keyframes pulse { to { opacity: 0.3; transform: scale(0.7); } }
+
+  /* Settings */
+  #settingsBtn { position: fixed; top: 16px; right: 16px; width: 40px; height: 40px; border-radius: 50%; border: none; background: rgba(255,255,255,0.12); color: #fff; font-size: 18px; cursor: pointer; z-index: 20; backdrop-filter: blur(8px); }
+  #settingsBtn:hover { background: rgba(255,255,255,0.22); }
+  #settingsPanel { position: fixed; top: 64px; right: 16px; width: 300px; background: rgba(12,16,30,0.93); border-radius: 12px; padding: 18px; z-index: 20; display: none; backdrop-filter: blur(14px); border: 1px solid rgba(255,255,255,0.08); color: #fff; max-height: 80vh; overflow-y: auto; }
+  #settingsPanel.open { display: block; }
+  #settingsPanel label { display: block; font-size: 11px; color: rgba(255,255,255,0.5); margin: 10px 0 3px; text-transform: uppercase; letter-spacing: 0.5px; }
+  #settingsPanel label:first-child { margin-top: 0; }
+  #settingsPanel input, #settingsPanel select { width: 100%; padding: 7px 10px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.06); color: #fff; font-size: 13px; outline: none; }
+  #settingsPanel select option { background: #1a1a2e; color: #fff; }
+  .settings-title { font-size: 14px; font-weight: 600; margin-bottom: 10px; }
+  .settings-row { display: flex; align-items: center; gap: 8px; }
+  .settings-row input[type=range] { flex: 1; }
+  .settings-row .val { font-size: 12px; color: rgba(255,255,255,0.6); min-width: 28px; text-align: right; }
+
+  /* Speech bubble */
+  #speechBubble { position: fixed; top: 12%; left: 50%; transform: translateX(-50%); max-width: 420px; min-width: 120px; padding: 14px 20px; background: rgba(255,255,255,0.93); color: #1a1a2e; border-radius: 18px; font-size: 15px; line-height: 1.5; z-index: 12; opacity: 0; transition: opacity 0.3s; pointer-events: none; box-shadow: 0 4px 24px rgba(0,0,0,0.3); text-align: center; }
+  #speechBubble::after { content:''; position: absolute; bottom: -10px; left: 50%; transform: translateX(-50%); border-left: 10px solid transparent; border-right: 10px solid transparent; border-top: 10px solid rgba(255,255,255,0.93); }
+  #speechBubble.visible { opacity: 1; }
+
+  /* Mode toggle */
+  #modeToggle { display: flex; padding: 4px; background: rgba(0,0,0,0.35); border-radius: 8px; margin-bottom: 6px; backdrop-filter: blur(8px); }
+  .mode-btn { flex: 1; padding: 6px 12px; border: none; border-radius: 6px; background: transparent; color: rgba(255,255,255,0.45); font-size: 12px; cursor: pointer; transition: all 0.2s; }
+  .mode-btn.active { background: rgba(79,195,247,0.3); color: #fff; }
+  .mode-btn:hover:not(.active) { color: rgba(255,255,255,0.7); }
+</style>
+</head>
+<body>
+<canvas id="canvas3d"></canvas>
+<video id="webcam" autoplay playsinline></video>
+<div id="status">Click button to start</div>
+<button id="startBtn">Start Camera</button>
+
+<div id="chatPanel">
+  <div id="chatMessages"></div>
+  <div id="modeToggle">
+    <button class="mode-btn active" data-mode="echo">Echo</button>
+    <button class="mode-btn" data-mode="ai">AI Chat</button>
+  </div>
+  <div id="chatInput">
+    <input type="text" placeholder="Type something for the snowman to say..." id="msgInput">
+    <button id="sendBtn">Send</button>
+  </div>
+</div>
+
+<button id="settingsBtn">⚙</button>
+<div id="settingsPanel">
+  <div class="settings-title">🎙 Voice Settings</div>
+  <label>MiniMax API Key</label>
+  <input type="password" id="apiKeyInput" placeholder="Enter API key">
+  <label>Group ID</label>
+  <input type="text" id="groupIdInput" placeholder="Enter Group ID">
+  <label>Voice</label>
+  <select id="voiceSelect"></select>
+  <label>Speed</label>
+  <div class="settings-row"><input type="range" id="speedRange" min="0.5" max="2" step="0.1" value="1"><span class="val" id="speedVal">1.0</span></div>
+  <label>Emotion</label>
+  <select id="emotionSelect">
+    <option value="happy">Happy</option><option value="neutral">Neutral</option>
+    <option value="sad">Sad</option><option value="angry">Angry</option>
+    <option value="surprised">Surprised</option><option value="fearful">Fearful</option>
+  </select>
+  <div class="settings-title" style="margin-top:14px">🔊 Sound Settings</div>
+  <label>Sound Set</label>
+  <select id="soundSetSelect">
+    <option value="set1">Set 1 — Voice SFX</option>
+    <option value="set2">Set 2 — Music SFX</option>
+  </select>
+  <label>Background Music</label>
+  <div class="settings-row"><input type="checkbox" id="bgmToggle" style="width:auto"><span style="font-size:13px;color:#fff;margin-left:6px">Winter BGM</span></div>
+  <label>Ambient Sound</label>
+  <select id="ambientSelect">
+    <option value="none">None</option>
+    <option value="snow">Snowing</option>
+    <option value="fire">Campfire 篝火</option>
+  </select>
+  <label>BGM Volume</label>
+  <div class="settings-row"><input type="range" id="bgmVolRange" min="0" max="1" step="0.05" value="0.4"><span class="val" id="bgmVolVal">0.4</span></div>
+  <label>SFX Volume</label>
+  <div class="settings-row"><input type="range" id="sfxVolRange" min="0" max="1" step="0.05" value="0.7"><span class="val" id="sfxVolVal">0.7</span></div>
+  <div class="settings-title" style="margin-top:14px">🍎 Food Detection</div>
+  <label>Detection Method</label>
+  <select id="foodMethodSelect">
+    <option value="grip">Grip + VLM (current)</option>
+    <option value="continuous">Continuous VLM (Method A)</option>
+    <option value="handcrop">Hand Crop + VLM (Method B)</option>
+  </select>
+  <label>Detection Interval (seconds)</label>
+  <div class="settings-row"><input type="range" id="foodIntervalRange" min="0.5" max="5" step="0.5" value="2"><span class="val" id="foodIntervalVal">2.0</span></div>
+</div>
+
+<div id="speechBubble"></div>
+
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+const MAX_FACES = 5;
+let speakingMouthOpen = 0;
+// Per-face tracking state
+const faceStates = [];
+// Active snowman 3D objects
+const snowmen = [];
+
+// --- Block throwing system ---
+const BLOCK_COUNT = 40;
+const BLOCK_SIZE = 0.3;
+const GRAVITY = 9.8;
+const GRAB_RADIUS = 0.6;
+const THROW_SPEED_THRESHOLD = 4.0;
+const BLOCK_COLORS = [0xff4444, 0x44ff44, 0x4488ff, 0xffaa00, 0xff44ff, 0x44ffff, 0xffff44];
+const blocks = [];
+const handVelocity = {
+  left:  { prev: new THREE.Vector3(), curr: new THREE.Vector3(), vel: new THREE.Vector3(), speed: 0 },
+  right: { prev: new THREE.Vector3(), curr: new THREE.Vector3(), vel: new THREE.Vector3(), speed: 0 },
+};
+let lastFrameTime = performance.now();
+const _tv = new THREE.Vector3();
+
+// --- Three.js Scene ---
+const canvas = document.getElementById('canvas3d');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+
+const scene = new THREE.Scene();
+const bgCanvas = document.createElement('canvas');
+bgCanvas.width = 2; bgCanvas.height = 512;
+const bgCtx = bgCanvas.getContext('2d');
+const grad = bgCtx.createLinearGradient(0, 0, 0, 512);
+grad.addColorStop(0, '#0d1b2a'); grad.addColorStop(0.5, '#1b2838'); grad.addColorStop(1, '#2a4060');
+bgCtx.fillStyle = grad; bgCtx.fillRect(0, 0, 2, 512);
+scene.background = new THREE.CanvasTexture(bgCanvas);
+
+const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+camera.position.set(0, 2.0, 7);
+camera.lookAt(0, 1.5, 0);
+
+scene.add(new THREE.AmbientLight(0x8899bb, 0.6));
+const dirLight = new THREE.DirectionalLight(0xffffff, 1.2);
+dirLight.position.set(3, 5, 4); dirLight.castShadow = true; scene.add(dirLight);
+scene.add(new THREE.DirectionalLight(0x4fc3f7, 0.4).translateX(-3).translateY(2).translateZ(-2));
+
+const ground = new THREE.Mesh(new THREE.CircleGeometry(12, 64), new THREE.MeshStandardMaterial({ color: 0xddeeff, roughness: 0.8 }));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+
+// Snow particles
+const snowCount = 400;
+const snowGeo = new THREE.BufferGeometry();
+const snowPos = new Float32Array(snowCount * 3);
+for (let i = 0; i < snowCount; i++) { snowPos[i*3]=(Math.random()-0.5)*16; snowPos[i*3+1]=Math.random()*8; snowPos[i*3+2]=(Math.random()-0.5)*16; }
+snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
+const snow = new THREE.Points(snowGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.05, transparent: true, opacity: 0.8 }));
+scene.add(snow);
+
+// Shared materials
+const snowMat = new THREE.MeshStandardMaterial({ color: 0xf0f5ff, roughness: 0.6, metalness: 0.05 });
+const btnMat = new THREE.MeshStandardMaterial({ color: 0x222222 });
+const eyeWMat = new THREE.MeshStandardMaterial({ color: 0xffffff });
+const eyePMat = new THREE.MeshStandardMaterial({ color: 0x111111 });
+const browMat = new THREE.MeshStandardMaterial({ color: 0x333333 });
+const noseMat = new THREE.MeshStandardMaterial({ color: 0xff8c00 });
+const mDotMat = new THREE.MeshStandardMaterial({ color: 0x222222 });
+const hatMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1a });
+const bandMat = new THREE.MeshStandardMaterial({ color: 0xe53935 });
+const scarfMat = new THREE.MeshStandardMaterial({ color: 0xe53935, roughness: 0.9 });
+const stickMat = new THREE.MeshStandardMaterial({ color: 0x5d4037 });
+
+// Shared geometries
+const sphereGeo32 = new THREE.SphereGeometry(1, 32, 32);
+const sphereGeo16 = new THREE.SphereGeometry(1, 16, 16);
+const cylGeo = new THREE.CylinderGeometry(1, 1, 1, 16);
+const coneGeo = new THREE.ConeGeometry(1, 1, 16);
+const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+const torusGeo = new THREE.TorusGeometry(1, 0.19, 8, 32);
+
+// --- 3D Hand skeleton ---
+const HAND_BONES = [
+  [0,1],[1,2],[2,3],[3,4],       // thumb
+  [0,5],[5,6],[6,7],[7,8],       // index
+  [0,9],[9,10],[10,11],[11,12],  // middle
+  [0,13],[13,14],[14,15],[15,16],// ring
+  [0,17],[17,18],[18,19],[19,20],// pinky
+  [5,9],[9,13],[13,17]           // palm
+];
+const HAND_JOINT_COUNT = 21;
+const HAND_BONE_COUNT = HAND_BONES.length;
+
+const handMatL = new THREE.MeshStandardMaterial({ color: 0x4fc3f7, roughness: 0.4, metalness: 0.2, transparent: true, opacity: 0.85 });
+const handMatR = new THREE.MeshStandardMaterial({ color: 0xf7a04f, roughness: 0.4, metalness: 0.2, transparent: true, opacity: 0.85 });
+const jointMatH = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0.1, transparent: true, opacity: 0.9 });
+
+function createHand3D(material) {
+  const root = new THREE.Group();
+  root.visible = false;
+  const joints = [];
+  for (let i = 0; i < HAND_JOINT_COUNT; i++) {
+    const s = new THREE.Mesh(sphereGeo16, jointMatH);
+    s.scale.setScalar([4,8,12,16,20].includes(i) ? 0.04 : 0.03);
+    root.add(s); joints.push(s);
+  }
+  const bones = [];
+  for (let i = 0; i < HAND_BONE_COUNT; i++) {
+    const c = new THREE.Mesh(cylGeo, material);
+    c.scale.set(0.015, 1, 0.015);
+    root.add(c); bones.push(c);
+  }
+  return { root, joints, bones };
+}
+
+function mediapipeToWorld(lm) {
+  return {
+    x: (1.0 - lm.x - 0.5) * 6,
+    y: (1.0 - lm.y) * 5,
+    z: 2.0 - (lm.z || 0) * 3
+  };
+}
+
+function positionBone(mesh, pA, pB) {
+  mesh.position.set((pA.x+pB.x)/2, (pA.y+pB.y)/2, (pA.z+pB.z)/2);
+  const dx=pB.x-pA.x, dy=pB.y-pA.y, dz=pB.z-pA.z;
+  const len = Math.sqrt(dx*dx+dy*dy+dz*dz);
+  mesh.scale.y = len;
+  mesh.lookAt(pB.x, pB.y, pB.z);
+  mesh.rotateX(Math.PI/2);
+}
+
+function updateHand3D(hand, landmarks) {
+  if (!landmarks) { hand.root.visible = false; return; }
+  hand.root.visible = true;
+  const wp = landmarks.map(lm => mediapipeToWorld(lm));
+  for (let i = 0; i < HAND_JOINT_COUNT; i++) {
+    const p = wp[i], j = hand.joints[i];
+    j.position.x += (p.x - j.position.x) * 0.5;
+    j.position.y += (p.y - j.position.y) * 0.5;
+    j.position.z += (p.z - j.position.z) * 0.5;
+  }
+  for (let i = 0; i < HAND_BONE_COUNT; i++) {
+    const [a, b] = HAND_BONES[i];
+    positionBone(hand.bones[i], hand.joints[a].position, hand.joints[b].position);
+  }
+}
+
+// --- Block system functions ---
+const blockMats = BLOCK_COLORS.map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.5 }));
+
+function initBlocks(scene) {
+  for (let i = 0; i < BLOCK_COUNT; i++) {
+    const mesh = new THREE.Mesh(boxGeo, blockMats[i % blockMats.length]);
+    mesh.scale.setScalar(BLOCK_SIZE);
+    mesh.position.set((Math.random() - 0.5) * 8, 5 + Math.random() * 6, Math.random() * 3 - 1);
+    mesh.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, 0);
+    mesh.castShadow = true;
+    scene.add(mesh);
+    blocks.push({ mesh, state: 'falling', velocity: new THREE.Vector3(0, -1.5 - Math.random() * 2, 0), grabbedBy: null });
+  }
+}
+
+function updateHandVelocity(dt) {
+  if (dt <= 0) return;
+  for (const [side, hand] of [['left', hand3DLeft], ['right', hand3DRight]]) {
+    const hv = handVelocity[side];
+    hv.prev.copy(hv.curr);
+    if (hand.root.visible) {
+      hv.curr.copy(hand.joints[9].position);
+      hv.vel.subVectors(hv.curr, hv.prev).divideScalar(dt);
+      hv.speed = hv.vel.length();
+    } else {
+      hv.speed = 0;
+    }
+  }
+}
+
+function updateBlockGrab() {
+  const handPos = {
+    left:  hand3DLeft.root.visible  ? hand3DLeft.joints[9].position  : null,
+    right: hand3DRight.root.visible ? hand3DRight.joints[9].position : null,
+  };
+  const holding = { left: false, right: false };
+  for (const b of blocks) if (b.state === 'grabbed') holding[b.grabbedBy] = true;
+
+  for (const b of blocks) {
+    if (b.state === 'ground' || b.state === 'landed' || b.state === 'falling') {
+      for (const side of ['left', 'right']) {
+        if (holding[side] || !handPos[side]) continue;
+        if (b.mesh.position.distanceTo(handPos[side]) < GRAB_RADIUS) {
+          b.state = 'grabbed'; b.grabbedBy = side; holding[side] = true; break;
+        }
+      }
+    } else if (b.state === 'grabbed') {
+      const palm = handPos[b.grabbedBy];
+      if (!palm) { b.state = 'flying'; b.velocity.set(0, 0, 0); b.grabbedBy = null; continue; }
+      b.mesh.position.copy(palm);
+      const hv = handVelocity[b.grabbedBy];
+      if (hv.speed > THROW_SPEED_THRESHOLD) {
+        b.state = 'flying'; b.velocity.copy(hv.vel); b.grabbedBy = null;
+      }
+    }
+  }
+}
+function updateBlockPhysics(dt) {
+  for (const b of blocks) {
+    // Falling from sky
+    if (b.state === 'falling') {
+      b.velocity.y -= GRAVITY * 0.3 * dt;
+      b.mesh.position.addScaledVector(b.velocity, dt);
+      b.mesh.rotation.x += 2 * dt;
+      b.mesh.rotation.z += 1.5 * dt;
+      if (b.mesh.position.y <= BLOCK_SIZE / 2) {
+        b.mesh.position.y = BLOCK_SIZE / 2;
+        b.state = 'landed'; b.velocity.set(0, 0, 0);
+        b.respawnTimer = 3 + Math.random() * 5;
+      }
+      continue;
+    }
+    // Respawn landed blocks after a delay
+    if (b.state === 'landed') {
+      if (b.respawnTimer !== undefined) {
+        b.respawnTimer -= dt;
+        if (b.respawnTimer <= 0) {
+          b.mesh.position.set((Math.random() - 0.5) * 8, 6 + Math.random() * 4, Math.random() * 3 - 1);
+          b.velocity.set(0, -1.5 - Math.random() * 2, 0);
+          b.state = 'falling'; b.respawnTimer = undefined;
+        }
+      }
+      continue;
+    }
+    // Flying (thrown by hand)
+    if (b.state !== 'flying') continue;
+    b.velocity.y -= GRAVITY * dt;
+    b.mesh.position.addScaledVector(b.velocity, dt);
+    b.mesh.rotation.x += 5 * dt;
+    b.mesh.rotation.z += 3 * dt;
+    if (b.mesh.position.y <= BLOCK_SIZE / 2) {
+      b.mesh.position.y = BLOCK_SIZE / 2;
+      b.state = 'landed'; b.velocity.set(0, 0, 0);
+      b.respawnTimer = 3 + Math.random() * 5;
+      continue;
+    }
+    for (const sm of snowmen) {
+      if (sm.explosion && sm.explosion.active) continue;
+      const smX = sm.root.position.x;
+      const bodyDist = b.mesh.position.distanceTo(_tv.set(smX, 1.0, 0));
+      const headDist = b.mesh.position.distanceTo(_tv.set(smX, 2.15, 0));
+      if (bodyDist < 1.05 || headDist < 0.45) {
+        triggerExplosion(sm);
+        b.state = 'landed'; b.velocity.set(0, 0, 0);
+        b.mesh.position.y = BLOCK_SIZE / 2;
+        b.respawnTimer = 2 + Math.random() * 3;
+        break;
+      }
+    }
+  }
+}
+
+function triggerExplosion(sm) {
+  if (!sm.explosion) {
+    const children = sm.root.children;
+    const origPositions = children.map(c => c.position.clone());
+    const partOffsets = children.map(() => new THREE.Vector3(
+      (Math.random() - 0.5) * 2, Math.random() * 1.5 + 0.5, (Math.random() - 0.5) * 2
+    ).normalize());
+    sm.explosion = { active: false, timer: 0, phase: 'explode', origPositions, partOffsets };
+  }
+  sm.explosion.active = true;
+  sm.explosion.timer = 0;
+  sm.explosion.phase = 'explode';
+  playSFX('explosion');
+}
+
+function smoothstep(t) { return t * t * (3 - 2 * t); }
+
+function updateExplosions(dt) {
+  const EXPLODE_DIST = 5.0;
+  const EXPLODE_TIME = 0.5;
+  const HOLD_TIME = 1.2;
+  const REASSEMBLE_TIME = 1.0;
+  const TOTAL = EXPLODE_TIME + HOLD_TIME + REASSEMBLE_TIME;
+  for (const sm of snowmen) {
+    if (!sm.explosion || !sm.explosion.active) continue;
+    const ex = sm.explosion;
+    ex.timer += dt;
+    const children = sm.root.children;
+    if (ex.timer < EXPLODE_TIME) {
+      const t = ex.timer / EXPLODE_TIME;
+      for (let i = 0; i < children.length && i < ex.origPositions.length; i++) {
+        const o = ex.origPositions[i], d = ex.partOffsets[i];
+        children[i].position.set(o.x + d.x * t * EXPLODE_DIST, o.y + d.y * t * EXPLODE_DIST, o.z + d.z * t * EXPLODE_DIST);
+      }
+    } else if (ex.timer < EXPLODE_TIME + HOLD_TIME) {
+      // Hold in exploded position
+    } else if (ex.timer < TOTAL) {
+      const t = smoothstep((ex.timer - EXPLODE_TIME - HOLD_TIME) / REASSEMBLE_TIME);
+      for (let i = 0; i < children.length && i < ex.origPositions.length; i++) {
+        const o = ex.origPositions[i], d = ex.partOffsets[i];
+        const ex_x = o.x + d.x * EXPLODE_DIST, ex_y = o.y + d.y * EXPLODE_DIST, ex_z = o.z + d.z * EXPLODE_DIST;
+        children[i].position.set(ex_x + (o.x - ex_x) * t, ex_y + (o.y - ex_y) * t, ex_z + (o.z - ex_z) * t);
+      }
+    } else {
+      for (let i = 0; i < children.length && i < ex.origPositions.length; i++) {
+        children[i].position.copy(ex.origPositions[i]);
+      }
+      ex.active = false;
+      playSFX('resume');
+    }
+  }
+}
+
+const SLAP_RADIUS_BODY = 1.15;
+const SLAP_RADIUS_HEAD = 0.55;
+const SLAP_SPEED_THRESHOLD = 3.0;
+
+function updateHandSlap() {
+  // Don't slap when holding food (feeding mode)
+  if (foodState.left.detected || foodState.right.detected) return;
+  for (const side of ['left', 'right']) {
+    const hand = side === 'left' ? hand3DLeft : hand3DRight;
+    if (!hand.root.visible) continue;
+    const hv = handVelocity[side];
+    if (hv.speed < SLAP_SPEED_THRESHOLD) continue;
+    const palm = hand.joints[9].position;
+    for (const sm of snowmen) {
+      if (sm.explosion && sm.explosion.active) continue;
+      const smX = sm.root.position.x;
+      // Use x,y distance only — hands are at z≈2, snowmen at z=0
+      const dx = palm.x - smX;
+      const bodyDy = palm.y - 1.0;
+      const headDy = palm.y - 2.15;
+      const bodyDist = Math.sqrt(dx * dx + bodyDy * bodyDy);
+      const headDist = Math.sqrt(dx * dx + headDy * headDy);
+      if (bodyDist < SLAP_RADIUS_BODY || headDist < SLAP_RADIUS_HEAD) {
+        triggerExplosion(sm);
+        playSFX('swipe');
+      }
+    }
+  }
+}
+
+
+function createSnowman() {
+  const root = new THREE.Group();
+
+  // Body (single big sphere)
+  const body = new THREE.Mesh(sphereGeo32, snowMat);
+  body.scale.setScalar(1.0); body.position.y = 1.0; body.castShadow = true;
+  root.add(body);
+  // Buttons
+  for (let i = 0; i < 3; i++) {
+    const b = new THREE.Mesh(sphereGeo16, btnMat);
+    b.scale.setScalar(0.06); b.position.set(0, 1.3 - i * 0.25, 1.01);
+    root.add(b);
+  }
+  // Scarf at neck
+  const scarf = new THREE.Mesh(torusGeo, scarfMat);
+  scarf.scale.setScalar(0.38); scarf.position.set(0, 1.9, 0); scarf.rotation.x = Math.PI / 2;
+  root.add(scarf);
+
+  // Head group
+  const headGrp = new THREE.Group();
+  headGrp.position.y = 2.15;
+  root.add(headGrp);
+
+  // Eyes
+  function makeEye(x) {
+    const g = new THREE.Group(); g.position.set(x, 0.25, 0.42);
+    const w = new THREE.Mesh(sphereGeo16, eyeWMat);
+    w.scale.set(0.14, 0.14, 0.07); g.add(w);
+    const p = new THREE.Mesh(sphereGeo16, eyePMat);
+    p.scale.setScalar(0.07); p.position.z = 0.06; g.add(p);
+    const lid = new THREE.Mesh(new THREE.SphereGeometry(0.15, 16, 16, 0, Math.PI*2, 0, Math.PI/2), snowMat);
+    lid.position.z = 0.01; lid.rotation.x = -Math.PI/2; lid.visible = false; g.add(lid);
+    return { group: g, lid, white: w };
+  }
+  const leftEye = makeEye(-0.18), rightEye = makeEye(0.18);
+  headGrp.add(leftEye.group); headGrp.add(rightEye.group);
+
+  // Eyebrows
+  const lBrow = new THREE.Mesh(boxGeo, browMat);
+  lBrow.scale.set(0.22, 0.045, 0.04); lBrow.position.set(-0.18, 0.44, 0.46);
+  headGrp.add(lBrow);
+  const rBrow = new THREE.Mesh(boxGeo, browMat);
+  rBrow.scale.set(0.22, 0.045, 0.04); rBrow.position.set(0.18, 0.44, 0.46);
+  headGrp.add(rBrow);
+
+  // Nose
+  const nose = new THREE.Mesh(coneGeo, noseMat);
+  nose.scale.set(0.06, 0.4, 0.06); nose.position.set(0, 0.13, 0.55); nose.rotation.x = Math.PI/2;
+  headGrp.add(nose);
+
+  // Mouth
+  const mouthGrp = new THREE.Group(); mouthGrp.position.set(0, 0.02, 0.65);
+  headGrp.add(mouthGrp);
+  const mouthDots = [];
+  for (let i = -3; i <= 3; i++) {
+    const d = new THREE.Mesh(sphereGeo16, mDotMat);
+    d.scale.setScalar(0.035);
+    const a = (i/3)*0.6;
+    d.position.set(Math.sin(a)*0.22, -Math.cos(a)*0.06, 0.02);
+    d.userData.baseY = d.position.y; d.userData.idx = i;
+    mouthGrp.add(d); mouthDots.push(d);
+  }
+
+  // Hat
+  const brim = new THREE.Mesh(cylGeo, hatMat);
+  brim.scale.set(0.45, 0.04, 0.45); brim.position.set(0, 0.55, 0); headGrp.add(brim);
+  const hatTop = new THREE.Mesh(cylGeo, hatMat);
+  hatTop.scale.set(0.3, 0.45, 0.3); hatTop.position.set(0, 0.8, 0); headGrp.add(hatTop);
+  const band = new THREE.Mesh(cylGeo, bandMat);
+  band.scale.set(0.325, 0.06, 0.325); band.position.set(0, 0.62, 0); headGrp.add(band);
+
+  // Arms
+  const lArm = new THREE.Group(); lArm.position.set(-0.9, 1.5, 0.3); root.add(lArm);
+  const lStick = new THREE.Mesh(cylGeo, stickMat);
+  lStick.scale.set(0.03, 1.3, 0.03); lStick.position.set(-0.55, -0.15, 0); lStick.rotation.z = Math.PI/2.5;
+  lArm.add(lStick);
+  const rArm = new THREE.Group(); rArm.position.set(0.9, 1.5, 0.3); root.add(rArm);
+  const rStick = new THREE.Mesh(cylGeo, stickMat);
+  rStick.scale.set(0.03, 1.3, 0.03); rStick.position.set(0.55, -0.15, 0); rStick.rotation.z = -Math.PI/2.5;
+  rArm.add(rStick);
+
+  return { root, headGrp, leftEye, rightEye, lBrow, rBrow, mouthDots, lArm, rArm };
+}
+
+// --- House with chimney, snow, and smoke ---
+const houseMat = new THREE.MeshStandardMaterial({ color: 0x8B4513 });
+const roofMat = new THREE.MeshStandardMaterial({ color: 0x6B2D2D });
+const windowMat = new THREE.MeshStandardMaterial({ color: 0xFFE4A0, emissive: 0xFFAA00, emissiveIntensity: 0.6 });
+const chimneyMat = new THREE.MeshStandardMaterial({ color: 0x7B3F00 });
+const roofSnowMat = new THREE.MeshStandardMaterial({ color: 0xf0f5ff, roughness: 0.8 });
+
+const houseGroup = new THREE.Group();
+houseGroup.position.set(-4.5, 0, -3);
+
+// Walls
+const walls = new THREE.Mesh(new THREE.BoxGeometry(3, 2.2, 2.5), houseMat);
+walls.position.y = 1.1; walls.castShadow = true; houseGroup.add(walls);
+
+// Roof
+const roofShape = new THREE.Shape();
+roofShape.moveTo(-1.8, 0); roofShape.lineTo(0, 1.3); roofShape.lineTo(1.8, 0); roofShape.lineTo(-1.8, 0);
+const roofExtrudeGeo = new THREE.ExtrudeGeometry(roofShape, { depth: 2.8, bevelEnabled: false });
+const roof = new THREE.Mesh(roofExtrudeGeo, roofMat);
+roof.position.set(0, 2.2, -1.4); roof.castShadow = true; houseGroup.add(roof);
+
+// Snow on roof
+const snowRoofL = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.12, 2.9), roofSnowMat);
+snowRoofL.position.set(-0.55, 2.85, 0); snowRoofL.rotation.z = -0.62; houseGroup.add(snowRoofL);
+const snowRoofR = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.12, 2.9), roofSnowMat);
+snowRoofR.position.set(0.55, 2.85, 0); snowRoofR.rotation.z = 0.62; houseGroup.add(snowRoofR);
+const snowRidge = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.15, 2.9), roofSnowMat);
+snowRidge.position.set(0, 3.45, 0); houseGroup.add(snowRidge);
+
+// Door
+const doorMat = new THREE.MeshStandardMaterial({ color: 0x4A2800 });
+const door = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.2, 0.05), doorMat);
+door.position.set(0, 0.6, 1.26); houseGroup.add(door);
+
+// Windows (warm glow)
+const win1 = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.05), windowMat);
+win1.position.set(-0.8, 1.4, 1.26); houseGroup.add(win1);
+const win2 = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.05), windowMat);
+win2.position.set(0.8, 1.4, 1.26); houseGroup.add(win2);
+
+// Chimney
+const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.2, 0.5), chimneyMat);
+chimney.position.set(1.0, 3.3, -0.3); chimney.castShadow = true; houseGroup.add(chimney);
+// Snow on chimney top
+const chimSnow = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.1, 0.6), roofSnowMat);
+chimSnow.position.set(1.0, 3.95, -0.3); houseGroup.add(chimSnow);
+
+// Smoke particles
+const smokeCount = 30;
+const smokeGeo = new THREE.BufferGeometry();
+const smokePositions = new Float32Array(smokeCount * 3);
+const smokeSizes = new Float32Array(smokeCount);
+const smokeAlphas = new Float32Array(smokeCount);
+for (let i = 0; i < smokeCount; i++) {
+  smokePositions[i*3] = (Math.random()-0.5)*0.2;
+  smokePositions[i*3+1] = Math.random()*2.5;
+  smokePositions[i*3+2] = (Math.random()-0.5)*0.2;
+  smokeSizes[i] = 0.1 + Math.random()*0.15;
+  smokeAlphas[i] = Math.random();
+}
+smokeGeo.setAttribute('position', new THREE.BufferAttribute(smokePositions, 3));
+const smokeMat = new THREE.PointsMaterial({ color: 0xcccccc, size: 0.2, transparent: true, opacity: 0.4, depthWrite: false });
+const smokeParticles = new THREE.Points(smokeGeo, smokeMat);
+smokeParticles.position.set(1.0, 4.0, -0.3);
+houseGroup.add(smokeParticles);
+
+scene.add(houseGroup);
+
+const hand3DLeft = createHand3D(handMatL);
+const hand3DRight = createHand3D(handMatR);
+scene.add(hand3DLeft.root);
+scene.add(hand3DRight.root);
+initBlocks(scene);
+
+// --- Snowman management ---
+function syncSnowmenCount(count) {
+  count = Math.max(0, Math.min(MAX_FACES, count));
+  // Add missing
+  while (snowmen.length < count) {
+    const sm = createSnowman();
+    scene.add(sm.root);
+    snowmen.push(sm);
+  }
+  // Remove extra
+  while (snowmen.length > count) {
+    const sm = snowmen.pop();
+    scene.remove(sm.root);
+    sm.root.traverse(c => { if (c.geometry && !c.geometry._shared) c.geometry.dispose(); });
+  }
+  // Reposition evenly
+  const spacing = 3.0;
+  const totalW = (count - 1) * spacing;
+  for (let i = 0; i < count; i++) {
+    const targetX = -totalW / 2 + i * spacing;
+    snowmen[i].root.position.x += (targetX - snowmen[i].root.position.x) * 0.1;
+  }
+  // Adjust camera for multiple snowmen
+  const camZ = 8 + Math.max(0, count - 2) * 2;
+  camera.position.z += (camZ - camera.position.z) * 0.05;
+}
+
+// Ensure faceStates array matches
+function ensureFaceStates(count) {
+  while (faceStates.length < count) {
+    faceStates.push({ rotX:0, rotY:0, rotZ:0, mouthOpen:0, leftEyeOpen:1, rightEyeOpen:1, leftBrow:0, rightBrow:0,
+      faceCenterX: 0.5, lHandX:0, lHandY:0, lHandVis:false, rHandX:0, rHandY:0, rHandVis:false });
+  }
+  faceStates.length = count;
+}
+
+// --- Food Recognition & Feeding System (data) ---
+const FEED_RADIUS = 1.2;
+const FEED_COOLDOWN = 5;
+const HUNGER_RATE = 0.002;
+const GRIP_CHECK_INTERVAL = 100;   // check grip pose every 0.1s
+
+const foodState = {
+  spriteL: null,
+  spriteR: null,
+  feedCooldown: 0,
+  lastGripCheck: 0,
+  handLandmarks: { left: null, right: null },
+  method: 'grip',
+  interval: 2000,
+  left:  { detected: null, visionBusy: false, lastVisionTime: 0, noneCount: 0, gripDetected: false, lastVisibleTime: 0 },
+  right: { detected: null, visionBusy: false, lastVisionTime: 0, noneCount: 0, gripDetected: false, lastVisibleTime: 0 },
+};
+
+const snowmanScales = [];
+
+const FOOD_PREFS = {
+  love: ['ice cream', 'popsicle', 'snow cone', 'frozen', 'ice', 'snowball', 'gelato', 'sorbet', 'slushie', 'cold'],
+  hate: ['hot', 'chili', 'pepper', 'fire', 'soup', 'coffee', 'tea', 'spicy', 'flame'],
+};
+
+foodState.spriteL = createFoodSprite();
+foodState.spriteR = createFoodSprite();
+
+// --- Animation ---
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+function animate() {
+  requestAnimationFrame(animate);
+  const lerp = 0.12;
+
+  for (let i = 0; i < snowmen.length; i++) {
+    const sm = snowmen[i];
+    const fs = faceStates[i] || { rotX:0, rotY:0, rotZ:0, mouthOpen:0, leftEyeOpen:1, rightEyeOpen:1, leftBrow:0, rightBrow:0, faceCenterX:0.5, lHandVis:false, rHandVis:false };
+
+    // Body rotation: velocity from face position + spring-back to 0
+    const offset = fs.faceCenterX - 0.5;
+    const deadzone = 0.08;
+    if (Math.abs(offset) > deadzone) {
+      const sign = Math.sign(offset);
+      sm.root.rotation.y += sign * Math.pow((Math.abs(offset) - deadzone) * 2.5, 1.5) * 0.05;
+    } else {
+      // Spring back toward 0
+      sm.root.rotation.y *= 0.95;
+    }
+
+    // Head: pitch + roll + small extra yaw
+    sm.headGrp.rotation.x += (clamp(fs.rotX, -0.4, 0.4) - sm.headGrp.rotation.x) * lerp;
+    sm.headGrp.rotation.y += (clamp(fs.rotY * 0.3, -0.25, 0.25) - sm.headGrp.rotation.y) * lerp;
+    sm.headGrp.rotation.z += (clamp(fs.rotZ, -0.3, 0.3) - sm.headGrp.rotation.z) * lerp;
+
+    // Mouth — blend face tracking with TTS mouth
+    const mOpen = (i === 0 && speakingMouthOpen > 0) ? Math.max(fs.mouthOpen, speakingMouthOpen) : fs.mouthOpen;
+    sm.mouthDots.forEach(d => {
+      const open = mOpen * 0.2;
+      d.position.y = d.userData.baseY - Math.abs(d.userData.idx) * open * 0.4 - open;
+    });
+
+    // Eyes
+    sm.leftEye.lid.visible = fs.leftEyeOpen < 0.5;
+    sm.rightEye.lid.visible = fs.rightEyeOpen < 0.5;
+    sm.leftEye.white.scale.y = Math.max(0.05, fs.leftEyeOpen) * 0.14;
+    sm.rightEye.white.scale.y = Math.max(0.05, fs.rightEyeOpen) * 0.14;
+
+    // Brows
+    sm.lBrow.position.y = 0.44 + fs.leftBrow * 0.15;
+    sm.lBrow.rotation.z = fs.leftBrow * 0.15;
+    sm.rBrow.position.y = 0.44 + fs.rightBrow * 0.15;
+    sm.rBrow.rotation.z = -fs.rightBrow * 0.15;
+
+    // Arms: hand tracking or idle sway
+    if (fs.lHandVis) {
+      const tz = (0.5 - fs.lHandY) * 2.5;
+      const tx = (fs.lHandX - 0.5) * -1.5;
+      sm.lArm.rotation.z += (tz - sm.lArm.rotation.z) * lerp;
+      sm.lArm.rotation.x += (tx - sm.lArm.rotation.x) * lerp;
+    } else {
+      sm.lArm.rotation.z += (Math.sin(Date.now()*0.001+i)*0.08 - sm.lArm.rotation.z)*0.05;
+      sm.lArm.rotation.x += (0 - sm.lArm.rotation.x)*0.05;
+    }
+    if (fs.rHandVis) {
+      const tz = (fs.rHandY - 0.5) * 2.5;
+      const tx = (fs.rHandX - 0.5) * -1.5;
+      sm.rArm.rotation.z += (tz - sm.rArm.rotation.z) * lerp;
+      sm.rArm.rotation.x += (tx - sm.rArm.rotation.x) * lerp;
+    } else {
+      sm.rArm.rotation.z += (Math.sin(Date.now()*0.001+i+1)*0.08 - sm.rArm.rotation.z)*0.05;
+      sm.rArm.rotation.x += (0 - sm.rArm.rotation.x)*0.05;
+    }
+  }
+
+  // Snow
+  const sp = snow.geometry.attributes.position.array;
+  for (let i = 0; i < snowCount; i++) {
+    sp[i*3+1] -= 0.005 + Math.random()*0.005;
+    sp[i*3] += Math.sin(Date.now()*0.001+i)*0.002;
+    if (sp[i*3+1] < 0) { sp[i*3+1] = 8; sp[i*3] = (Math.random()-0.5)*16; }
+  }
+  snow.geometry.attributes.position.needsUpdate = true;
+
+  // Smoke animation
+  const sPos = smokeParticles.geometry.attributes.position.array;
+  for (let i = 0; i < smokeCount; i++) {
+    sPos[i*3+1] += 0.01 + Math.random()*0.005;
+    sPos[i*3] += Math.sin(Date.now()*0.002+i*0.5)*0.003;
+    sPos[i*3+2] += Math.cos(Date.now()*0.0015+i*0.3)*0.002;
+    if (sPos[i*3+1] > 3) { sPos[i*3] = (Math.random()-0.5)*0.2; sPos[i*3+1] = 0; sPos[i*3+2] = (Math.random()-0.5)*0.2; }
+  }
+  smokeParticles.geometry.attributes.position.needsUpdate = true;
+
+  // --- Block throwing system ---
+  const now = performance.now();
+  const dt = Math.min((now - lastFrameTime) / 1000, 0.05);
+  lastFrameTime = now;
+  updateHandVelocity(dt);
+  updateBlockGrab();
+  updateBlockPhysics(dt);
+  updateExplosions(dt);
+  updateHandSlap();
+  updateFoodSystem(dt);
+  updateSnowmanHunger(dt);
+
+  renderer.render(scene, camera);
+}
+animate();
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// --- MediaPipe ---
+const statusEl = document.getElementById('status');
+const startBtn = document.getElementById('startBtn');
+const video = document.getElementById('webcam');
+
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script'); s.src = src; s.onload = resolve; s.onerror = reject;
+    document.head.appendChild(s);
+  });
+}
+
+async function startTracking() {
+  startBtn.style.display = 'none';
+  statusEl.textContent = 'Loading models...';
+  await loadScript('https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js');
+  await loadScript('https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js');
+  await loadScript('https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js');
+
+  const faceMesh = new FaceMesh({ locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${f}` });
+  faceMesh.setOptions({ maxNumFaces: MAX_FACES, refineLandmarks: true, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
+  faceMesh.onResults(onFaceResults);
+
+  const hands = new Hands({ locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}` });
+  hands.setOptions({ maxNumHands: 2, modelComplexity: 1, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
+  hands.onResults(onHandResults);
+
+  const cam = new Camera(video, {
+    onFrame: async () => { await faceMesh.send({ image: video }); await hands.send({ image: video }); },
+    width: 320, height: 240
+  });
+  await cam.start();
+  statusEl.textContent = 'Tracking active!';
+  setTimeout(() => { statusEl.style.opacity = '0'; }, 2000);
+}
+
+function onFaceResults(results) {
+  const faces = results.multiFaceLandmarks || [];
+  const count = faces.length;
+
+  syncSnowmenCount(count);
+  ensureFaceStates(count);
+
+  // Sort faces by x position (left to right) for consistent mapping
+  const indexed = faces.map((lm, i) => ({ lm, cx: (lm[33].x + lm[263].x) / 2 }));
+  indexed.sort((a, b) => b.cx - a.cx); // mirrored: high x = left in real world
+
+  for (let i = 0; i < count; i++) {
+    const lm = indexed[i].lm;
+    const fs = faceStates[i];
+    const noseTip = lm[1], chin = lm[152], lEyeO = lm[33], rEyeO = lm[263], forehead = lm[10];
+
+    const fcx = (lEyeO.x + rEyeO.x) / 2;
+    const fcy = (forehead.y + chin.y) / 2;
+    const mouthRef = Math.abs(noseTip.y - chin.y);
+
+    fs.rotY = -(noseTip.x - fcx) * 6;
+    fs.faceCenterX = 1.0 - fcx; // mirrored for natural feel
+    fs.rotX = (noseTip.y - fcy) * 5;
+    fs.rotZ = Math.atan2(rEyeO.y - lEyeO.y, rEyeO.x - lEyeO.x);
+
+    const mDist = Math.abs(lm[13].y - lm[14].y);
+    fs.mouthOpen = Math.min(1, (mDist / mouthRef) * 8);
+
+    const leUp = lm[159], leDown = lm[145];
+    const leRef = Math.abs(lEyeO.x - lm[133].x);
+    fs.leftEyeOpen = Math.min(1, Math.abs(leUp.y - leDown.y) / leRef * 6);
+
+    const reUp = lm[386], reDown = lm[374];
+    const reRef = Math.abs(lm[362].x - rEyeO.x);
+    fs.rightEyeOpen = Math.min(1, Math.abs(reUp.y - reDown.y) / reRef * 6);
+
+    fs.leftBrow = Math.min(1, Math.max(0, (leUp.y - lm[70].y) / mouthRef * 12 - 0.5));
+    fs.rightBrow = Math.min(1, Math.max(0, (reUp.y - lm[300].y) / mouthRef * 12 - 0.5));
+  }
+}
+
+function onHandResults(results) {
+  if (faceStates.length > 0) {
+    faceStates[0].lHandVis = false;
+    faceStates[0].rHandVis = false;
+  }
+  let leftLM = null, rightLM = null;
+  if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0 && faceStates.length > 0) {
+    const fs = faceStates[0];
+    for (let i = 0; i < results.multiHandLandmarks.length; i++) {
+      const landmarks = results.multiHandLandmarks[i];
+      const tip = landmarks[12];
+      const label = results.multiHandedness[i].label;
+      if (label === 'Left') {
+        fs.rHandX = tip.x; fs.rHandY = tip.y; fs.rHandVis = true;
+        rightLM = landmarks;
+      } else {
+        fs.lHandX = tip.x; fs.lHandY = tip.y; fs.lHandVis = true;
+        leftLM = landmarks;
+      }
+    }
+  }
+  updateHand3D(hand3DLeft, leftLM);
+  updateHand3D(hand3DRight, rightLM);
+  // Store raw landmarks for grip detection
+  foodState.handLandmarks.left = leftLM;
+  foodState.handLandmarks.right = rightLM;
+  // Debug: log which hands are detected
+  if (leftLM || rightLM) {
+    console.log('[hands] L:', !!leftLM, 'R:', !!rightLM,
+      '| 3D visible L:', hand3DLeft.root.visible, 'R:', hand3DRight.root.visible);
+  }
+}
+
+// Start with 1 snowman visible by default
+syncSnowmenCount(1);
+
+startBtn.addEventListener('click', startTracking);
+
+// ========== CONVERSATION & TTS SYSTEM ==========
+
+// --- IndexedDB ---
+let db;
+const DB_NAME = 'snowman_chat';
+const DB_VER = 1;
+function openDB() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, DB_VER);
+    req.onupgradeneeded = e => {
+      const d = e.target.result;
+      if (!d.objectStoreNames.contains('messages')) {
+        d.createObjectStore('messages', { keyPath: 'id', autoIncrement: true });
+      }
+    };
+    req.onsuccess = e => { db = e.target.result; resolve(db); };
+    req.onerror = e => reject(e);
+  });
+}
+function dbAdd(store, data) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(store, 'readwrite');
+    const req = tx.objectStore(store).add(data);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = e => reject(e);
+  });
+}
+function dbGetAll(store) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(store, 'readonly');
+    const req = tx.objectStore(store).getAll();
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = e => reject(e);
+  });
+}
+
+// --- Voice Data ---
+const VOICES = [
+  { group: 'English', items: [
+    ['Friendly Guy','English_FriendlyPerson'],['Playful Girl','English_PlayfulGirl'],
+    ['Calm Woman','English_CalmWoman'],['Storyteller','English_CaptivatingStoryteller'],
+    ['Wise Scholar','English_WiseScholar'],['Lovely Girl','English_LovelyGirl'],
+    ['Comedian','English_Comedian'],['Whimsical Girl','English_WhimsicalGirl'],
+    ['Kind-Hearted Girl','English_Kind-heartedGirl'],['Narrator','English_expressive_narrator'],
+    ['Magnetic Male','English_magnetic_voiced_man'],['Trustworthy Man','English_Trustworth_Man'],
+  ]},
+  { group: '中文', items: [
+    ['温暖女生','Chinese (Mandarin)_Warm_Girl'],['温柔少年','Chinese (Mandarin)_Gentle_Youth'],
+    ['可爱精灵','Chinese (Mandarin)_Cute_Spirit'],['温暖闺蜜','Chinese (Mandarin)_Warm_Bestie'],
+    ['电台主播','Chinese (Mandarin)_Radio_Host'],['绅士','Chinese (Mandarin)_Gentleman'],
+    ['甜美女士','Chinese (Mandarin)_Sweet_Lady'],['清脆女生','Chinese (Mandarin)_Crisp_Girl'],
+    ['知性女生','Chinese (Mandarin)_IntellectualGirl'],['新闻主播','Chinese (Mandarin)_News_Anchor'],
+    ['成熟女性','Chinese (Mandarin)_Mature_Woman'],['爽朗男生','Chinese (Mandarin)_Straightforward_Boy'],
+  ]},
+  { group: 'My Cloned Voices', items: [
+    ['Clone 1','moss_audio_1c4d0833-a5c6-11f0-9f24-fee287427331'],
+    ['Clone 2','moss_audio_155c6cbf-a5c8-11f0-bc51-9ec70a4d7c2d'],
+    ['Clone 3','moss_audio_3c61a2d4-a5c8-11f0-b965-e2c7430de2f8'],
+    ['Clone 4','moss_audio_ab1f4563-a63c-11f0-aa74-6a175ee91adb'],
+    ['Clone 5','moss_audio_7f9bb7fd-ae59-11f0-b67e-9ed02851f8f6'],
+    ['Clone 6','moss_audio_99aac2eb-ffbd-11f0-90a5-e6b0c19a9a49'],
+    ['Clone 7','moss_audio_cecccf3f-ffbd-11f0-bd46-e615cf510fa0'],
+    ['Clone 8','moss_audio_c68592a0-ffbe-11f0-bccb-6276888ceb4c'],
+  ]},
+];
+
+// --- Settings ---
+const settingsBtn = document.getElementById('settingsBtn');
+const settingsPanel = document.getElementById('settingsPanel');
+const apiKeyInput = document.getElementById('apiKeyInput');
+const groupIdInput = document.getElementById('groupIdInput');
+const voiceSelect = document.getElementById('voiceSelect');
+const emotionSelect = document.getElementById('emotionSelect');
+const speedRange = document.getElementById('speedRange');
+const speedVal = document.getElementById('speedVal');
+const msgInput = document.getElementById('msgInput');
+const sendBtn = document.getElementById('sendBtn');
+const chatMessages = document.getElementById('chatMessages');
+const speechBubble = document.getElementById('speechBubble');
+
+// Populate voice selector
+VOICES.forEach(g => {
+  const og = document.createElement('optgroup');
+  og.label = g.group;
+  g.items.forEach(([name, id]) => {
+    const o = document.createElement('option');
+    o.value = id; o.textContent = name; og.appendChild(o);
+  });
+  voiceSelect.appendChild(og);
+});
+
+// Load saved settings
+apiKeyInput.value = localStorage.getItem('mm_api_key') || 'sk-api-7ctdGZ73qCjdRDD-p7rRaihsOQs3-OZYC8rDeEAO5FnZHSIWZXojVA97eUuoLheOSGis-vskkeOaRBrZDfbd2akp_lJlakYDQrGQ1dBA_vNpGLgQycpJhOE';
+groupIdInput.value = localStorage.getItem('mm_group_id') || '1976549685422198864';
+voiceSelect.value = localStorage.getItem('mm_voice') || 'English_FriendlyPerson';
+speedRange.value = localStorage.getItem('mm_speed') || '1';
+emotionSelect.value = localStorage.getItem('mm_emotion') || 'happy';
+speedVal.textContent = parseFloat(speedRange.value).toFixed(1);
+
+// Auto-save settings
+apiKeyInput.addEventListener('input', () => localStorage.setItem('mm_api_key', apiKeyInput.value));
+groupIdInput.addEventListener('input', () => localStorage.setItem('mm_group_id', groupIdInput.value));
+voiceSelect.addEventListener('change', () => localStorage.setItem('mm_voice', voiceSelect.value));
+emotionSelect.addEventListener('change', () => localStorage.setItem('mm_emotion', emotionSelect.value));
+speedRange.addEventListener('input', () => {
+  localStorage.setItem('mm_speed', speedRange.value);
+  speedVal.textContent = parseFloat(speedRange.value).toFixed(1);
+});
+settingsBtn.addEventListener('click', () => settingsPanel.classList.toggle('open'));
+
+// --- Sound System ---
+const bgmToggle = document.getElementById('bgmToggle');
+const ambientSelect = document.getElementById('ambientSelect');
+const bgmVolRange = document.getElementById('bgmVolRange');
+const sfxVolRange = document.getElementById('sfxVolRange');
+const bgmVolVal = document.getElementById('bgmVolVal');
+const sfxVolVal = document.getElementById('sfxVolVal');
+const soundSetSelect = document.getElementById('soundSetSelect');
+
+const SOUND_SETS = {
+  set1: { base: '/sounds/', label: 'Voice SFX' },
+  set2: { base: '/sounds/set2/', label: 'Music SFX' },
+};
+let currentSoundSet = 'set1';
+
+const soundSystem = { bgm: null, ambient: null, sfx: {} };
+
+function getSoundPath(file) { return SOUND_SETS[currentSoundSet].base + file; }
+
+function loadSFX() {
+  soundSystem.sfx = {
+    explosion: new Audio(getSoundPath('explosion.mp3')),
+    resume: new Audio(getSoundPath('resume.mp3')),
+    swipe: new Audio(getSoundPath('hand-swipe.mp3')),
+  };
+  Object.values(soundSystem.sfx).forEach(a => { a.preload = 'auto'; });
+}
+
+function playSFX(name) {
+  const a = soundSystem.sfx[name];
+  if (!a) return;
+  a.volume = parseFloat(sfxVolRange.value);
+  a.currentTime = 0;
+  a.play().catch(() => {});
+}
+
+function startBGM() {
+  if (soundSystem.bgm) { soundSystem.bgm.pause(); soundSystem.bgm = null; }
+  soundSystem.bgm = new Audio(getSoundPath('bgm-winter.mp3'));
+  soundSystem.bgm.loop = true;
+  soundSystem.bgm.volume = parseFloat(bgmVolRange.value);
+  soundSystem.bgm.play().catch(() => {});
+}
+function stopBGM() {
+  if (soundSystem.bgm) { soundSystem.bgm.pause(); soundSystem.bgm = null; }
+}
+
+function setAmbient(type) {
+  if (soundSystem.ambient) { soundSystem.ambient.pause(); soundSystem.ambient = null; }
+  if (type === 'none') return;
+  const file = type === 'snow' ? 'ambient-snow.mp3' : 'ambient-fire.mp3';
+  soundSystem.ambient = new Audio(getSoundPath(file));
+  soundSystem.ambient.loop = true;
+  soundSystem.ambient.volume = parseFloat(bgmVolRange.value);
+  soundSystem.ambient.play().catch(() => {});
+}
+
+function switchSoundSet(set) {
+  currentSoundSet = set;
+  loadSFX();
+  if (bgmToggle.checked) startBGM();
+  if (ambientSelect.value !== 'none') setAmbient(ambientSelect.value);
+}
+
+// Load saved sound settings
+soundSetSelect.value = localStorage.getItem('snd_set') || 'set1';
+currentSoundSet = soundSetSelect.value;
+bgmToggle.checked = localStorage.getItem('snd_bgm') === 'true';
+ambientSelect.value = localStorage.getItem('snd_ambient') || 'none';
+bgmVolRange.value = localStorage.getItem('snd_bgm_vol') || '0.5';
+sfxVolRange.value = localStorage.getItem('snd_sfx_vol') || '0.8';
+bgmVolVal.textContent = parseFloat(bgmVolRange.value).toFixed(2);
+sfxVolVal.textContent = parseFloat(sfxVolRange.value).toFixed(2);
+loadSFX();
+
+// Start BGM/ambient on first user click (browser autoplay policy)
+let soundsStarted = false;
+document.addEventListener('click', () => {
+  if (soundsStarted) return;
+  soundsStarted = true;
+  if (bgmToggle.checked) startBGM();
+  if (ambientSelect.value !== 'none') setAmbient(ambientSelect.value);
+}, { once: false });
+
+soundSetSelect.addEventListener('change', () => {
+  localStorage.setItem('snd_set', soundSetSelect.value);
+  switchSoundSet(soundSetSelect.value);
+});
+bgmToggle.addEventListener('change', () => {
+  localStorage.setItem('snd_bgm', bgmToggle.checked);
+  bgmToggle.checked ? startBGM() : stopBGM();
+});
+ambientSelect.addEventListener('change', () => {
+  localStorage.setItem('snd_ambient', ambientSelect.value);
+  setAmbient(ambientSelect.value);
+});
+bgmVolRange.addEventListener('input', () => {
+  localStorage.setItem('snd_bgm_vol', bgmVolRange.value);
+  bgmVolVal.textContent = parseFloat(bgmVolRange.value).toFixed(2);
+  if (soundSystem.bgm) soundSystem.bgm.volume = parseFloat(bgmVolRange.value);
+  if (soundSystem.ambient) soundSystem.ambient.volume = parseFloat(bgmVolRange.value);
+});
+sfxVolRange.addEventListener('input', () => {
+  localStorage.setItem('snd_sfx_vol', sfxVolRange.value);
+  sfxVolVal.textContent = parseFloat(sfxVolRange.value).toFixed(2);
+});
+
+// --- Food Detection Settings ---
+const foodMethodSelect = document.getElementById('foodMethodSelect');
+const foodIntervalRange = document.getElementById('foodIntervalRange');
+const foodIntervalVal = document.getElementById('foodIntervalVal');
+
+foodMethodSelect.value = localStorage.getItem('food_method') || 'grip';
+foodIntervalRange.value = localStorage.getItem('food_interval') || '2';
+foodIntervalVal.textContent = parseFloat(foodIntervalRange.value).toFixed(1);
+foodState.method = foodMethodSelect.value;
+foodState.interval = parseFloat(foodIntervalRange.value) * 1000;
+
+foodMethodSelect.addEventListener('change', () => {
+  localStorage.setItem('food_method', foodMethodSelect.value);
+  foodState.method = foodMethodSelect.value;
+});
+foodIntervalRange.addEventListener('input', () => {
+  localStorage.setItem('food_interval', foodIntervalRange.value);
+  foodIntervalVal.textContent = parseFloat(foodIntervalRange.value).toFixed(1);
+  foodState.interval = parseFloat(foodIntervalRange.value) * 1000;
+});
+
+// --- Food Recognition & Feeding System (functions below, data moved before animate) ---
+
+// Grip detection: pinch OR curled fingers (holding something)
+function isGripping(landmarks) {
+  if (!landmarks) return false;
+  const thumb = landmarks[4];
+  const index = landmarks[8];
+  const middle = landmarks[12];
+  // Pinch: thumb close to fingertip
+  const d1 = Math.hypot(thumb.x - index.x, thumb.y - index.y);
+  const d2 = Math.hypot(thumb.x - middle.x, thumb.y - middle.y);
+  if (d1 < 0.12 || d2 < 0.12) return true;
+  // Grasp: count curled fingers (fingertip below PIP joint = finger bent)
+  let curled = 0;
+  const tips = [8, 12, 16, 20];
+  const pips = [6, 10, 14, 18];
+  for (let i = 0; i < 4; i++) {
+    if (landmarks[tips[i]].y > landmarks[pips[i]].y) curled++;
+  }
+  return curled >= 3;
+}
+
+function getFoodReaction(foodName) {
+  const lower = foodName.toLowerCase();
+  if (FOOD_PREFS.love.some(w => lower.includes(w))) return 'love';
+  if (FOOD_PREFS.hate.some(w => lower.includes(w))) return 'hate';
+  return 'ok';
+}
+
+function createFoodSprite() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128; canvas.height = 128;
+  const tex = new THREE.CanvasTexture(canvas);
+  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true });
+  const sprite = new THREE.Sprite(mat);
+  sprite.scale.set(0.5, 0.5, 0.5);
+  sprite.visible = false;
+  scene.add(sprite);
+  return { sprite, canvas, tex };
+}
+
+function updateFoodSpriteTexture(spriteObj, emoji) {
+  const ctx = spriteObj.canvas.getContext('2d');
+  ctx.clearRect(0, 0, 128, 128);
+  ctx.font = '80px serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(emoji, 64, 64);
+  spriteObj.tex.needsUpdate = true;
+}
+
+// (sprite init moved before animate)
+
+// Capture webcam frame as base64 (full frame)
+function captureFrame(size) {
+  const v = document.getElementById('webcam');
+  if (!v || !v.videoWidth) return null;
+  const s = size || 320;
+  const c = document.createElement('canvas');
+  c.width = s; c.height = Math.round(s * v.videoHeight / v.videoWidth);
+  c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.6);
+}
+
+// Capture cropped hand region from webcam (Method B)
+function captureHandCrop(landmarks) {
+  const v = document.getElementById('webcam');
+  if (!v || !v.videoWidth || !landmarks) return null;
+  // Compute bounding box from all 21 landmarks
+  let minX = 1, maxX = 0, minY = 1, maxY = 0;
+  for (const lm of landmarks) {
+    if (lm.x < minX) minX = lm.x;
+    if (lm.x > maxX) maxX = lm.x;
+    if (lm.y < minY) minY = lm.y;
+    if (lm.y > maxY) maxY = lm.y;
+  }
+  // Expand bbox by 100% to include held object + context
+  const w = maxX - minX, h = maxY - minY;
+  minX = Math.max(0, minX - w);
+  maxX = Math.min(1, maxX + w);
+  minY = Math.max(0, minY - h);
+  maxY = Math.min(1, maxY + h);
+  // Crop from video
+  const sx = minX * v.videoWidth, sy = minY * v.videoHeight;
+  const sw = (maxX - minX) * v.videoWidth, sh = (maxY - minY) * v.videoHeight;
+  if (sw < 20 || sh < 20) return null;
+  const c = document.createElement('canvas');
+  c.width = 448; c.height = Math.round(448 * sh / sw);
+  c.getContext('2d').drawImage(v, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.85);
+}
+
+const PROMPTS = {
+  grip: 'What food or fruit is the person holding in their hand? Reply with ONLY the food name and one emoji. If no food is visible, reply exactly: none',
+  continuous: '分析图片中人手部区域是否持有食物。只关注人的手部区域。如果有食物，返回食物名称和一个emoji。如果没有食物，返回：none。只返回食物名称或none，不要任何解释。',
+  handcrop: '确认这张手部区域图片中的食物。如果有食物，给出食物名称和一个emoji。如果只有手部没有食物，返回：none。只返回食物名称或none，不要解释。',
+};
+
+async function detectFood(side, imageOverride, promptOverride) {
+  const hs = foodState[side];
+  if (hs.visionBusy) return;
+  const img = imageOverride || captureFrame(448);
+  if (!img) { console.log('[food] no image captured for', side); return; }
+  hs.visionBusy = true;
+  const usedPrompt = promptOverride || PROMPTS[foodState.method] || PROMPTS.grip;
+  console.log('[food] calling API, side:', side, 'method:', foodState.method, 'imgLen:', img.length);
+  try {
+    const resp = await fetch('/api/vision', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ image: img, prompt: usedPrompt })
+    });
+    const data = await resp.json();
+    console.log('[food]', side, 'response:', JSON.stringify(data).slice(0, 200));
+    let text = (data.choices?.[0]?.message?.content || 'none').trim();
+    text = text.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+    console.log('[food]', side, 'parsed:', text);
+    if (!text || text.toLowerCase() === 'none' || text.toLowerCase() === '无食物') {
+      hs.noneCount++;
+      if (hs.noneCount >= 3) { hs.detected = null; hs.noneCount = 0; }
+    } else {
+      hs.noneCount = 0;
+      const emojiMatch = text.match(/[\p{Emoji_Presentation}\p{Extended_Pictographic}]/u);
+      const emoji = emojiMatch ? emojiMatch[0] : '🍎';
+      const name = text.replace(/[\p{Emoji_Presentation}\p{Extended_Pictographic}]/gu, '').trim() || 'food';
+      hs.detected = { name, emoji };
+    }
+  } catch (e) {
+    console.error('Vision error:', side, e);
+  }
+  hs.visionBusy = false;
+}
+
+function updateFoodSystem(dt) {
+  const now = performance.now();
+  const method = foodState.method;
+  const interval = foodState.interval;
+  const hands = { left: hand3DLeft, right: hand3DRight };
+  const sprites = { left: foodState.spriteL, right: foodState.spriteR };
+
+  const HAND_GRACE = 1500; // ms grace period before clearing food on hand loss
+
+  for (const side of ['left', 'right']) {
+    const hand = hands[side];
+    const spr = sprites[side];
+    const hs = foodState[side];
+    const lm = foodState.handLandmarks[side];
+    const visible = hand.root.visible;
+
+    if (visible) hs.lastVisibleTime = now;
+    const handGone = !visible && (now - hs.lastVisibleTime > HAND_GRACE);
+
+    if (method === 'grip') {
+      if (now - foodState.lastGripCheck > GRIP_CHECK_INTERVAL) {
+        hs.gripDetected = isGripping(lm);
+      }
+      if (hs.gripDetected && !hs.detected && !hs.visionBusy
+          && now - hs.lastVisionTime > interval) {
+        hs.lastVisionTime = now;
+        const cropped = captureHandCrop(lm);
+        if (cropped) detectFood(side, cropped);
+      }
+      if (!hs.gripDetected && handGone && hs.detected) {
+        hs.detected = null; hs.noneCount = 0;
+        spr.sprite.visible = false;
+      }
+    } else if (method === 'continuous') {
+      if (visible && !hs.visionBusy && now - hs.lastVisionTime > interval) {
+        hs.lastVisionTime = now;
+        detectFood(side, captureFrame(448), PROMPTS.continuous);
+      }
+      if (handGone) { hs.detected = null; hs.noneCount = 0; spr.sprite.visible = false; }
+    } else if (method === 'handcrop') {
+      if (visible && !hs.visionBusy && now - hs.lastVisionTime > interval) {
+        hs.lastVisionTime = now;
+        const cropped = captureHandCrop(lm);
+        if (cropped) detectFood(side, cropped, PROMPTS.handcrop);
+      }
+      if (handGone) { hs.detected = null; hs.noneCount = 0; spr.sprite.visible = false; }
+    }
+
+    // Update sprite — show even during brief hand flickers
+    if (hs.detected && (visible || !handGone)) {
+      updateFoodSpriteTexture(spr, hs.detected.emoji);
+      spr.sprite.visible = visible; // hide sprite when hand invisible, but keep detection
+      if (visible) {
+        const palm = hand.joints[9].position;
+        spr.sprite.position.set(palm.x, palm.y + 0.35, palm.z);
+      }
+    } else if (handGone) {
+      spr.sprite.visible = false;
+    }
+  }
+  if (method === 'grip') foodState.lastGripCheck = now;
+
+  // Feed cooldown
+  if (foodState.feedCooldown > 0) { foodState.feedCooldown -= dt; return; }
+
+  // Feeding detection — check each hand independently
+  for (const side of ['left', 'right']) {
+    const hs = foodState[side];
+    if (!hs.detected) continue;
+    const hand = hands[side];
+    if (!hand.root.visible) continue;
+    const palm = hand.joints[9].position;
+    for (let i = 0; i < snowmen.length; i++) {
+      const sm = snowmen[i];
+      if (sm.explosion && sm.explosion.active) continue;
+      const dx = palm.x - sm.root.position.x;
+      const dy = palm.y - 2.17;
+      if (Math.sqrt(dx * dx + dy * dy) < FEED_RADIUS) {
+        feedSnowman(i, hs.detected);
+        hs.detected = null; hs.noneCount = 0;
+        sprites[side].sprite.visible = false;
+        foodState.feedCooldown = FEED_COOLDOWN;
+        break;
+      }
+    }
+  }
+}
+
+function feedSnowman(idx, food) {
+  const reaction = getFoodReaction(food.name);
+  // Ensure scale tracking
+  while (snowmanScales.length <= idx) snowmanScales.push(1.0);
+
+  if (reaction === 'love') {
+    snowmanScales[idx] = Math.min(1.8, snowmanScales[idx] + 0.05);
+    speak(`Mmm! ${food.emoji} I love ${food.name}! So cold and refreshing!`);
+    playSFX('resume');
+  } else if (reaction === 'hate') {
+    snowmanScales[idx] = Math.max(0.6, snowmanScales[idx] - 0.02);
+    speak(`Ahh! ${food.emoji} ${food.name}?! Too hot! I'm melting!`);
+    playSFX('explosion');
+  } else {
+    snowmanScales[idx] = Math.min(1.8, snowmanScales[idx] + 0.02);
+    speak(`Oh, ${food.emoji} ${food.name}! Yum, thanks for feeding me!`);
+    playSFX('resume');
+  }
+  // Open mouth animation
+  if (faceStates[idx]) faceStates[idx].mouthOpen = 1.0;
+}
+
+function updateSnowmanHunger(dt) {
+  for (let i = 0; i < snowmen.length; i++) {
+    while (snowmanScales.length <= i) snowmanScales.push(1.0);
+    snowmanScales[i] = Math.max(0.6, snowmanScales[i] - HUNGER_RATE * dt);
+    const target = snowmanScales[i];
+    const sm = snowmen[i];
+    const body = sm.root.children[0]; // body sphere
+    const cur = body.scale.x;
+    const s = cur + (target - cur) * 0.02;
+    body.scale.setScalar(s);
+  }
+}
+
+// --- TTS & Audio ---
+let audioCtx, analyser, currentAudio;
+
+function hexToBytes(hex) {
+  const bytes = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < hex.length; i += 2)
+    bytes[i / 2] = parseInt(hex.substr(i, 2), 16);
+  return bytes;
+}
+
+function showBubble(text) {
+  speechBubble.textContent = '';
+  speechBubble.classList.add('visible');
+  // Typewriter effect
+  let i = 0;
+  const timer = setInterval(() => {
+    if (i < text.length) { speechBubble.textContent += text[i]; i++; }
+    else clearInterval(timer);
+  }, 40);
+  return timer;
+}
+function hideBubble() { speechBubble.classList.remove('visible'); }
+
+function startMouthSync(audioEl) {
+  if (!audioCtx) audioCtx = new AudioContext();
+  analyser = audioCtx.createAnalyser();
+  analyser.fftSize = 256;
+  const src = audioCtx.createMediaElementSource(audioEl);
+  src.connect(analyser);
+  analyser.connect(audioCtx.destination);
+  const buf = new Uint8Array(analyser.frequencyBinCount);
+  function update() {
+    if (!analyser) return;
+    analyser.getByteFrequencyData(buf);
+    const avg = buf.reduce((a, b) => a + b, 0) / buf.length;
+    speakingMouthOpen = Math.min(1, avg / 80);
+    requestAnimationFrame(update);
+  }
+  update();
+}
+
+async function speak(text) {
+  const apiKey = apiKeyInput.value;
+  const groupId = groupIdInput.value;
+  if (!apiKey || !groupId) {
+    showBubble('⚙ Please set API Key & Group ID in settings!');
+    setTimeout(hideBubble, 3000);
+    return null;
+  }
+  sendBtn.disabled = true;
+  const typeTimer = showBubble(text);
+
+  try {
+    const resp = await fetch('/api/tts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        apiKey, groupId,
+        model: 'speech-02-hd',
+        text,
+        stream: false,
+        voice_setting: {
+          voice_id: voiceSelect.value,
+          speed: parseFloat(speedRange.value),
+          vol: 1, pitch: 0,
+          emotion: emotionSelect.value
+        },
+        audio_setting: { format: 'mp3', sample_rate: 32000 }
+      })
+    });
+    const data = await resp.json();
+    if (data.data && data.data.audio) {
+      const bytes = hexToBytes(data.data.audio);
+      const blob = new Blob([bytes], { type: 'audio/mpeg' });
+      const url = URL.createObjectURL(blob);
+      if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+      const audio = new Audio(url);
+      currentAudio = audio;
+      startMouthSync(audio);
+      audio.onended = () => {
+        speakingMouthOpen = 0; analyser = null; currentAudio = null;
+        setTimeout(hideBubble, 1500);
+        URL.revokeObjectURL(url);
+      };
+      await audio.play();
+      sendBtn.disabled = false;
+      return blob;
+    } else {
+      showBubble('Error: ' + (data.base_resp?.status_msg || 'TTS failed'));
+      setTimeout(hideBubble, 3000);
+    }
+  } catch (err) {
+    console.error('TTS error:', err);
+    showBubble('Connection error — is server.js running?');
+    setTimeout(hideBubble, 3000);
+  }
+  sendBtn.disabled = false;
+  return null;
+}
+
+// --- Replay audio from blob ---
+function replayBlob(blob, text) {
+  const url = URL.createObjectURL(blob);
+  if (currentAudio) { currentAudio.pause(); speakingMouthOpen = 0; analyser = null; currentAudio = null; }
+  showBubble(text);
+  // Need fresh AudioContext source each time
+  const audio = new Audio(url);
+  currentAudio = audio;
+  if (!audioCtx) audioCtx = new AudioContext();
+  const newAnalyser = audioCtx.createAnalyser();
+  newAnalyser.fftSize = 256;
+  const src = audioCtx.createMediaElementSource(audio);
+  src.connect(newAnalyser);
+  newAnalyser.connect(audioCtx.destination);
+  analyser = newAnalyser;
+  const buf = new Uint8Array(newAnalyser.frequencyBinCount);
+  function update() {
+    if (analyser !== newAnalyser) return;
+    newAnalyser.getByteFrequencyData(buf);
+    speakingMouthOpen = Math.min(1, buf.reduce((a, b) => a + b, 0) / buf.length / 80);
+    requestAnimationFrame(update);
+  }
+  update();
+  audio.onended = () => {
+    speakingMouthOpen = 0; analyser = null; currentAudio = null;
+    setTimeout(hideBubble, 1500);
+    URL.revokeObjectURL(url);
+  };
+  audio.play();
+}
+
+// --- Chat UI ---
+function addChatMsg(role, text, audioBlob, msgId) {
+  const div = document.createElement('div');
+  div.className = `chat-msg ${role}`;
+  const span = document.createElement('span');
+  span.textContent = text;
+  div.appendChild(span);
+  if (role === 'snowman' && audioBlob) {
+    const btn = document.createElement('button');
+    btn.className = 'replay-btn';
+    btn.textContent = '▶';
+    btn.title = 'Replay';
+    btn.onclick = () => replayBlob(audioBlob, text);
+    div.appendChild(btn);
+  }
+  chatMessages.appendChild(div);
+  chatMessages.scrollTop = chatMessages.scrollHeight;
+}
+
+// --- Mode toggle ---
+let chatMode = 'echo';
+const conversationHistory = [];
+document.querySelectorAll('.mode-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    chatMode = btn.dataset.mode;
+    msgInput.placeholder = chatMode === 'ai' ? 'Chat with the snowman...' : 'Type something for the snowman to say...';
+  });
+});
+
+async function handleSend() {
+  const text = msgInput.value.trim();
+  if (!text) return;
+  msgInput.value = '';
+
+  addChatMsg('user', text, null);
+  await dbAdd('messages', { timestamp: Date.now(), role: 'user', text, audioBlob: null, voiceId: null });
+
+  if (chatMode === 'ai') {
+    sendBtn.disabled = true;
+    conversationHistory.push({ role: 'user', content: text });
+    // Keep history manageable
+    while (conversationHistory.length > 20) conversationHistory.shift();
+    try {
+      const resp = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messages: conversationHistory })
+      });
+      const data = await resp.json();
+      const reply = data.content?.[0]?.text || 'Brr... my brain froze for a second!';
+      conversationHistory.push({ role: 'assistant', content: reply });
+      const blob = await speak(reply);
+      addChatMsg('snowman', reply, blob);
+      await dbAdd('messages', { timestamp: Date.now(), role: 'snowman', text: reply, audioBlob: blob, voiceId: voiceSelect.value });
+    } catch (err) {
+      console.error('Chat error:', err);
+      showBubble('Connection error');
+      setTimeout(hideBubble, 3000);
+      sendBtn.disabled = false;
+    }
+  } else {
+    const blob = await speak(text);
+    addChatMsg('snowman', text, blob);
+    await dbAdd('messages', { timestamp: Date.now(), role: 'snowman', text, audioBlob: blob, voiceId: voiceSelect.value });
+  }
+}
+
+sendBtn.addEventListener('click', handleSend);
+msgInput.addEventListener('keydown', e => { if (e.key === 'Enter' && !sendBtn.disabled) handleSend(); });
+
+// Close settings when clicking outside
+document.addEventListener('click', e => {
+  if (!settingsPanel.contains(e.target) && e.target !== settingsBtn) {
+    settingsPanel.classList.remove('open');
+  }
+});
+
+// --- Init: load history ---
+(async () => {
+  await openDB();
+  const msgs = await dbGetAll('messages');
+  msgs.sort((a, b) => a.timestamp - b.timestamp);
+  for (const m of msgs) {
+    addChatMsg(m.role, m.text, m.audioBlob);
+  }
+})();
+
+</script>
+</body>
+</html>
